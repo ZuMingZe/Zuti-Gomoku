@@ -1,0 +1,22 @@
+# Python cache and environments
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Training outputs and logs
+runs/
+logs/
+
+# Native build artifacts
+**/build/
+**/build-*/
+**/.vs/
+**/CMakeFiles/
+**/CMakeCache.txt
+**/*.obj
+**/*.o
+**/*.lib
+**/*.pdb
+
+# Keep source model checkpoints (*.pt) and the exported GMK model tracked.

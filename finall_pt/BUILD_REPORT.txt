@@ -1,0 +1,113 @@
+GomokuCPU — 构建与验证报告
+===========================
+日期：2026-12-20（Asia/Shanghai）
+模型版本：gomoku_15x15_490（训练迭代 490）
+
+1. 构建环境
+   - 操作系统：Windows 11 专业版 10.0.26100（x64）
+   - CPU：12th Gen Intel Core i5-12600KF（10 核 / 16 线程）
+   - 编译器：MSVC 19.44.35223.0（Visual Studio 2022 17.14）
+   - CMake：4.3.2
+   - Windows SDK：10.0.26100.0
+
+2. 模型转换
+   - 源 checkpoint：gomoku_15x15_490.pt
+     大小 2,073,673 bytes
+     SHA256 E3B46F0BBFC06ED3A0E202FAF041103B23BB9A26AD94F209572D7C725A116FD6
+     内部名称 gomoku_15x15_490；iter = 490
+   - 训练参数量（PyTorch）：164,330
+   - 导出推理权重元素数（BatchNorm 折叠后）：163,783
+   - GMKNET1 张量数：44；version 1；header 40 bytes
+   - 权重文件：weights/Zuti-Gomoku1-easy-0.16m.gmk
+     大小 657,294 bytes
+     SHA256 591ED980EF5481F3BCE3F678BB869166C8DA5C8ADE4400F5157383F3383A28C6
+   - 参考向量：tests/reference_vectors.bin
+     9 个局面（空盘、5 个随机局面、2 个战术局面、1 个白方局面）
+     大小 10,213 bytes
+     SHA256 5AE8F76712CB4333B863614063CC5AE9C2B7F41574A33667F1A473BB06A6689C
+   - GUI 与 CMake 的默认权重文件名已统一改为 Zuti-Gomoku1-easy-0.16m.gmk
+
+3. 构建结果
+   - x64：build/x64/bin（GomokuAI.exe、gmk_infer.exe、gmk_selftest.exe），Release
+   - x86：build/x86/bin（GomokuAI.exe、gmk_infer.exe、gmk_selftest.exe），Release
+   - 两个架构均 0 warning、0 error（/W4 /permissive- /utf-8）
+   - 运行库：MSVC /MT 静态链接（无 VCRUNTIME/MSVCP/UCRT 导入）
+   - 界面文件与权重由 CMake 构建后自动复制到 bin 目录
+
+4. 自动测试
+   命令：
+     ctest --test-dir build/x64 -C Release --output-on-failure
+     ctest --test-dir build/x86 -C Release --output-on-failure
+     build/x64/bin/gmk_selftest.exe weights/Zuti-Gomoku1-easy-0.16m.gmk tests/reference_vectors.bin
+     build/x86/bin/gmk_selftest.exe weights/Zuti-Gomoku1-easy-0.16m.gmk tests/reference_vectors.bin
+
+   结果：
+     x64 ctest: 1/1 Passed
+     x86 ctest: 1/1 Passed
+     规则测试：PASS（横/竖/两条对角线五连、长连、四连不胜、非法落子、满盘无五连判和）
+     9 个参考局面全部通过
+     x64 最大 policy logit 绝对误差：9.53674e-06
+     x86 最大 policy logit 绝对误差：9.53674e-06
+     x64 最大 value 绝对误差：1.18464e-06
+     x86 最大 value 绝对误差：1.18464e-06
+     最佳合法落点与 PyTorch 不一致的数量：x64 = 0，x86 = 0
+     测试阈值：5e-4
+
+5. PE / 依赖检查
+   - GomokuAI.exe（x86，235,520 bytes）
+       machine 0x14C (x86)，PE32，Windows GUI 子系统，subsystem version 6.0
+       导入 DLL：USER32.dll、GDI32.dll、SHELL32.dll、KERNEL32.dll
+   - GomokuAI_x64.exe（x64，288,768 bytes）
+       machine 0x8664 (x64)，PE32+，Windows GUI 子系统，subsystem version 6.0
+       导入 DLL：USER32.dll、GDI32.dll、SHELL32.dll、KERNEL32.dll
+   - CLI 工具（x86）导入依赖只有 KERNEL32.dll
+   - 未发现 VCRUNTIME、MSVCP、ucrtbase 等需额外安装的运行库
+   - 未使用 AVX/AVX2；x86 的推理核心按 /arch:SSE2 编译
+   - 导入了 SetProcessDPIAware、CommandLineToArgvW、CreateWindowExW、
+     GDI 绘制函数等 Windows 10 之前即存在的 Win32 API
+   - 嵌入 manifest：dpiAware=true、asInvoker、supportedOS=Windows 10 GUID；
+     不引用第三方程序集
+
+   备注：GomokuAI.exe 与 GomokuAI_x64.exe 的导入表只列出上述系统 DLL；manifest 中
+   没有额外 Common Controls 依赖。
+
+6. GUI 运行验证（在 Windows 11 x64 上，使用新模型）
+   - x64 GomokuAI.exe：默认从 exe 同目录读取 Zuti-Gomoku1-easy-0.16m.gmk，成功启动
+   - x86 GomokuAI.exe：默认读取同一新权重，成功启动；标题栏显示新权重名
+   - 人类执黑点击 (7,7) 后 AI 正常回应并显示估值与推理耗时（x64 / x86 均验证）
+   - 切换到“我执白”：AI 先手落子 (8,8)，状态与估值更新正常
+   - “AI 对 AI”可自动进行到终局，显示“黑棋获胜”并停止（约 5 秒结束）
+   - 窗口放大到 1100x820、缩小到 700x500 时棋盘与侧栏动态布局重绘正常
+   - 截图：dist/screenshot.png（新模型，AI 对 AI 中盘）
+   - 在本机观察到的单次 UI 推理耗时约 12–20 ms（界面“推理耗时”字段）
+
+7. 兼容性结论与限制
+   - 目标：Windows 10 及以上；x86 版本作为兼容性最广的默认版本
+   - 设计依据：原生 Win32、静态 CRT、仅系统 DLL、SSE2 基线、不使用 CUDA/Python
+   - 已在 Windows 11 x64 本机实际运行 x64 版本；x86 版本在本机通过 WOW64 运行
+   - 未在真实 32 位 Windows 10、Windows 10 ARM64、Windows 10 IoT 设备上实测
+   - 32 位 x86 Win32 程序在 Windows 10 ARM64 上依赖系统 x86 模拟层；
+     Windows 10 IoT Core ARM32 等不能运行桌面 Win32 程序的系统不在保证范围内
+   - 可执行文件未进行 Authenticode 代码签名
+
+8. 其他构建方式
+   - MinGW-w64 GCC 16.1.0 + CMake 4.3.2（MinGW Makefiles）在纯 ASCII 路径下测试通过：
+     配置、编译、复制权重和 gmk_selftest 自检均成功（上一版权重名时验证；本轮仅改
+     默认文件名与权重内容，CMake 的 MinGW 分支未变）
+   - 当前工作区路径含中文时，Dev-Cpp 的 MinGW make/Ninja 不能正确处理该路径；
+     因此默认使用 MSVC 预设
+   - 未测试 Ninja 生成器（在本机挂起在编译器探测阶段，属于工具链/路径问题）
+
+9. 可分发文件（dist/）
+   - GomokuAI.exe（x86，推荐默认版）
+   - GomokuAI_x64.exe（x64）
+   - Zuti-Gomoku1-easy-0.16m.gmk（新模型权重，两个 exe 共用）
+   - gmk_infer.exe、gmk_selftest.exe、reference_vectors.bin（辅助/验证）
+   - README.txt（快速开始）
+   - BUILD_REPORT.txt（本文件）
+   - screenshot.png
+
+   SHA256：
+   89A4F8DA9D5F947085912186216CF12894A118CB75AC6014E3BFEF8F5CB42E85  dist/GomokuAI.exe
+   1BE14845AC3327F4D4088094BF15522C97D68C255D97C86334824DBFED5972B4  dist/GomokuAI_x64.exe
+   591ED980EF5481F3BCE3F678BB869166C8DA5C8ADE4400F5157383F3383A28C6  dist/Zuti-Gomoku1-easy-0.16m.gmk
